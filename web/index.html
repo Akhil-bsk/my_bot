@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>my_bot Phone Controller</title>
+  <script src="https://cdn.jsdelivr.net/npm/roslib@1/build/roslib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.10.2/dist/nipplejs.min.js"></script>
+  <style>
+    body {
+      margin: 0; font-family: system-ui, sans-serif;
+      background: #111; color: #eee; text-align: center;
+      display: flex; flex-direction: column; height: 100vh;
+      touch-action: none; user-select: none;
+    }
+    header { padding: 14px; background: #1c1c1c; border-bottom: 1px solid #333; }
+    #status { font-weight: bold; color: #f59e0b; }
+    #zone { flex: 1; position: relative; }
+    #readout { padding: 12px; font-family: monospace; background: #1c1c1c; }
+    button {
+      padding: 12px 28px; margin: 8px; font-size: 16px; font-weight: bold;
+      background: #dc2626; color: white; border: none; border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>my_bot</strong> — <span id="status">Connecting...</span></div>
+  </header>
+
+  <div id="zone"></div>
+
+  <div id="readout">
+    <div>Linear X: <span id="lin">0.00</span> m/s | Angular Z: <span id="ang">0.00</span> rad/s</div>
+    <button id="stopBtn">STOP</button>
+  </div>
+
+  <script>
+    // Automatically connects to the laptop IP that served this page on port 9090
+    const ros = new ROSLIB.Ros({
+      url: `ws://${window.location.hostname}:9090`
+    });
+
+    const statusEl = document.getElementById('status');
+    ros.on('connection', () => { statusEl.textContent = 'Connected'; statusEl.style.color = '#22c55e'; });
+    ros.on('error', () => { statusEl.textContent = 'Error'; statusEl.style.color = '#ef4444'; });
+    ros.on('close', () => { statusEl.textContent = 'Disconnected'; statusEl.style.color = '#f59e0b'; });
+
+    // Matches your ROS 2 Jazzy diff_cont topic (TwistStamped)
+    const cmdVel = new ROSLIB.Topic({
+      ros: ros,
+      name: '/diff_cont/cmd_vel',
+      messageType: 'geometry_msgs/msg/TwistStamped'
+    });
+
+    const MAX_LINEAR = 0.4;   // m/s
+    const MAX_ANGULAR = 1.0;  // rad/s
+    let timer = null;
+    let currentLin = 0.0;
+    let currentAng = 0.0;
+
+    function publishTwist(lin, ang) {
+      const nowMs = Date.now();
+      const sec = Math.floor(nowMs / 1000);
+      const nanosec = (nowMs % 1000) * 1e6;
+
+      cmdVel.publish(new ROSLIB.Message({
+        header: {
+          stamp: { sec: sec, nanosec: nanosec },
+          frame_id: 'base_link'
+        },
+        twist: {
+          linear: { x: lin, y: 0.0, z: 0.0 },
+          angular: { x: 0.0, y: 0.0, z: ang }
+        }
+      }));
+
+      document.getElementById('lin').textContent = lin.toFixed(2);
+      document.getElementById('ang').textContent = ang.toFixed(2);
+    }
+
+    const manager = nipplejs.create({
+      zone: document.getElementById('zone'),
+      mode: 'static',
+      position: { left: '50%', top: '50%' },
+      color: '#38bdf8',
+      size: 160
+    });
+
+    manager.on('start', () => {
+      if (!timer) timer = setInterval(() => publishTwist(currentLin, currentAng), 100);
+    });
+
+    manager.on('move', (evt, data) => {
+      const maxDist = 80;
+      const dx = (data.instance.frontPosition.x) / maxDist;
+      const dy = -(data.instance.frontPosition.y) / maxDist;
+      currentLin = dy * MAX_LINEAR;
+      currentAng = -dx * MAX_ANGULAR;
+    });
+
+    manager.on('end', () => {
+      currentLin = 0.0;
+      currentAng = 0.0;
+      if (timer) { clearInterval(timer); timer = null; }
+      publishTwist(0.0, 0.0);
+    });
+
+    document.getElementById('stopBtn').addEventListener('click', () => {
+      currentLin = 0.0;
+      currentAng = 0.0;
+      if (timer) { clearInterval(timer); timer = null; }
+      publishTwist(0.0, 0.0);
+    });
+  </script>
+</body>
+</html>

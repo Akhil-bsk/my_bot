@@ -2,8 +2,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription, DeclareLaunchArgument, RegisterEventHandler
-from launch.event_handlers import OnProcessExit
+from launch.actions import IncludeLaunchDescription, DeclareLaunchArgument
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -54,36 +53,7 @@ def generate_launch_description():
         output='screen'
     )
 
-    # SPAWN ROS2_CONTROL CONTROLLERS (JOINT BROADCASTER & DIFF DRIVE)
-    joint_broad_spawner = Node(
-        package='controller_manager',
-        executable='spawner',
-        arguments=['joint_broad'],
-        output='screen'
-    )
-
-    diff_drive_spawner = Node(
-        package='controller_manager',
-        executable='spawner',
-        arguments=['diff_cont'],
-        output='screen'
-    )
-
-    delayed_joint_broad = RegisterEventHandler(
-        event_handler=OnProcessExit(
-            target_action=spawn_entity,
-            on_exit=[joint_broad_spawner],
-        )
-    )
-
-    delayed_diff_drive = RegisterEventHandler(
-        event_handler=OnProcessExit(
-            target_action=joint_broad_spawner,
-            on_exit=[diff_drive_spawner],
-        )
-    )
-
-    # BRIDGE CLOCK, IMU, AND LIDAR TOPICS
+    # BRIDGE CLOCK, IMU, LIDAR, ODOM, TF, JOINT_STATES, AND CMD_VEL
     base_bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
@@ -91,10 +61,11 @@ def generate_launch_description():
         arguments=[
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
             '/imu@sensor_msgs/msg/Imu[gz.msgs.IMU',
-            '/world/default/model/my_bot/link/laser_frame/sensor/laser/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
-        ],
-        remappings=[
-            ('/world/default/model/my_bot/link/laser_frame/sensor/laser/scan', '/scan'),
+            '/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+            '/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model',
+            '/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry',
+            '/tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V',
+            '/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
         ],
         output='screen'
     )
@@ -129,8 +100,6 @@ def generate_launch_description():
         package='teleop_twist_keyboard',
         executable='teleop_twist_keyboard',
         prefix='gnome-terminal --',
-        parameters=[{'stamped': True}],
-        remappings=[('/cmd_vel', '/diff_cont/cmd_vel')],
         output='screen'
     )
 
@@ -139,8 +108,6 @@ def generate_launch_description():
         rsp,
         gazebo,
         spawn_entity,
-        delayed_joint_broad,
-        delayed_diff_drive,
         base_bridge,
         camera_bridge,
         depth_cam_bridge,
